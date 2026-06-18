@@ -115,11 +115,12 @@ const tools = [
     },
     {
         name: "peloton_book_live_class",
-        description: "Reserve/book a spot in a scheduled live Peloton class.",
+        description: "Reserve/book a spot in a scheduled live Peloton class. This commits the user to a reservation. Requires confirm=true to execute; otherwise returns a preview.",
         inputSchema: {
             type: "object",
             properties: {
                 class_id: { type: "string", description: "The unique live class identifier to book" },
+                confirm: { type: "boolean", description: "Must be true to actually reserve. Default false returns a preview only." },
             },
             required: ["class_id"],
         },
@@ -149,11 +150,12 @@ const tools = [
     },
     {
         name: "peloton_join_challenge",
-        description: "Join a Peloton challenge by its ID.",
+        description: "Join a Peloton challenge by its ID. This commits the user to the challenge. Requires confirm=true to execute; otherwise returns a preview.",
         inputSchema: {
             type: "object",
             properties: {
                 challenge_id: { type: "string", description: "The unique challenge identifier to join" },
+                confirm: { type: "boolean", description: "Must be true to actually join. Default false returns a preview only." },
             },
             required: ["challenge_id"],
         },
@@ -267,10 +269,27 @@ server.setRequestHandler(types_js_1.CallToolRequestSchema, async (request) => {
                 };
             }
             case "peloton_book_live_class": {
-                const { class_id } = args;
+                const { class_id, confirm } = args;
+                if (confirm !== true) {
+                    return {
+                        content: [{ type: "text", text: JSON.stringify({
+                                    preview: true,
+                                    action: "peloton_book_live_class",
+                                    message: "Preview only. No reservation was made. Re-call with confirm=true to reserve this live class.",
+                                    would_reserve_class_id: class_id,
+                                }, null, 2) }],
+                    };
+                }
                 const result = await peloton.bookLiveClass(class_id);
+                // bookLiveClass returns the raw Peloton API response; surface it as-is (real data, not fabricated).
+                if (result && (result.error || result.status === "error")) {
+                    return {
+                        content: [{ type: "text", text: JSON.stringify({ success: false, isError: true, error: "Reservation may not have completed — verify on members.onepeloton.com.", api_response: result }, null, 2) }],
+                        isError: true,
+                    };
+                }
                 return {
-                    content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+                    content: [{ type: "text", text: JSON.stringify({ success: true, class_id, api_response: result }, null, 2) }],
                 };
             }
             case "peloton_get_workout_history": {
@@ -305,10 +324,26 @@ server.setRequestHandler(types_js_1.CallToolRequestSchema, async (request) => {
                 };
             }
             case "peloton_join_challenge": {
-                const { challenge_id } = args;
+                const { challenge_id, confirm } = args;
+                if (confirm !== true) {
+                    return {
+                        content: [{ type: "text", text: JSON.stringify({
+                                    preview: true,
+                                    action: "peloton_join_challenge",
+                                    message: "Preview only. You were not enrolled. Re-call with confirm=true to join this challenge.",
+                                    would_join_challenge_id: challenge_id,
+                                }, null, 2) }],
+                    };
+                }
                 const result = await peloton.joinChallenge(challenge_id);
+                if (result && (result.error || result.status === "error")) {
+                    return {
+                        content: [{ type: "text", text: JSON.stringify({ success: false, isError: true, error: "Join may not have completed — verify on members.onepeloton.com.", api_response: result }, null, 2) }],
+                        isError: true,
+                    };
+                }
                 return {
-                    content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+                    content: [{ type: "text", text: JSON.stringify({ success: true, challenge_id, api_response: result }, null, 2) }],
                 };
             }
             case "peloton_get_instructors": {
